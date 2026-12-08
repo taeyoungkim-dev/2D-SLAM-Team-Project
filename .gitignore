@@ -7,9 +7,9 @@ install/
 log/
 COLCON_IGNORE
 
-# src/ 아래에 클론해서 쓰는 서드파티 ROS2 패키지 (자체 .git 포함, 벤더 의존성).
-# 필요하면 README 안내대로 다시 clone해서 사용하고, 커밋하지 않는다.
-src/m-explore-ros2/
+# robot_ws/src/ 아래에 클론해서 쓰는 서드파티 ROS2 패키지 (자체 .git 포함, 벤더 의존성).
+# 필요하면 README/SETUP 안내대로 다시 clone해서 사용하고, 커밋하지 않는다.
+robot_ws/src/m-explore-ros2/
 
 # ==========================================
 # Python Artifacts

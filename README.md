@@ -1,21 +1,27 @@
 # 2D-SLAM-Team-Project
-2D SLAM Project
 
-> **처음 clone 했다면 [SETUP.md](SETUP.md)(환경 구축 가이드: robot_ws / server / app)부터 보세요.**
+시각 지능 기반 인터랙티브 로봇청소기 플랫폼 (TurtleBot3 + ROS 2 Humble + FastAPI + Flutter).
+
+> **처음 clone 했다면 [SETUP.md](SETUP.md)(환경 구축 가이드: robot_ws / server / app)부터 보세요.**  
+> 자주 쓰는 단계별 명령어 모음은 [명령어.md](명령어.md)를 참고하세요.
 
 # TurtleBot3 2D SLAM in Gazebo (ROS 2 Humble)
 
-본 프로젝트는 ROS 2 Humble 환경에서 TurtleBot3 (burger)를 활용하여 Gazebo 가상 환경에서 2D SLAM(Cartographer)을 수행하고 지도를 생성하는 시뮬레이션 환경 구축 가이드입니다.
+본 프로젝트는 ROS 2 Humble 환경에서 TurtleBot3 (burger)를 활용하여 Gazebo 가상 환경에서 2D SLAM(Cartographer)을 수행하고, Nav2 기반 청소·장애물 회피·앱 연동까지 돌리는 시뮬레이션/통합 환경입니다.
 
 ## 🛠 Prerequisites (사전 요구 사항)
 * **OS:** Ubuntu 22.04 LTS
 * **ROS 2:** Humble Hawksbill
-* **Shell:** Zsh
+* **Shell:** Zsh (bash 면 `setup.zsh` → `setup.bash`)
 * **Simulator:** Gazebo 11 (Classic)
+
+저장소 경로 예: `~/workspace/2D-SLAM-Team-Project` (아래에선 이 경로를 기준으로 적습니다. clone 위치가 다르면 맞춰 바꾸세요.)
 
 ---
 
 ## 📦 1. Installation & Setup (의존성 패키지 설치)
+
+전체 설치 순서는 [SETUP.md](SETUP.md)가 기준입니다. 아래는 시뮬레이션 위주 요약입니다.
 
 ### 1.1 충돌 방지를 위한 Gazebo 환경 초기화
 신형 Gazebo(Ignition) 패키지와 구형 Gazebo 11 간의 충돌을 방지하기 위해 기존 관련 패키지를 정리하고 설치합니다.
@@ -38,41 +44,36 @@ sudo apt install -y \
   ros-humble-dynamixel-sdk \
   ros-humble-turtlebot3-msgs \
   ros-humble-turtlebot3 \
-  ros-humble-turtlebot3-gazebo
+  ros-humble-turtlebot3-gazebo \
+  ros-humble-turtlebot3-navigation2
 ```
 
 ### 1.3 Gazebo 모델 데이터 수동 다운로드 (초기 로딩 지연 방지)
 Gazebo 첫 실행 시 모델 다운로드로 인한 응답 없음(Timeout) 현상을 방지하기 위해 미리 모델 데이터를 클론합니다.
 
-
 ```zsh
-#2.1 명령을 한번 실행해야 .gazebo 파일이 생김
+# Gazebo를 한 번 실행해야 ~/.gazebo 가 생깁니다
 cd ~/.gazebo
 rm -rf models
 git clone https://github.com/osrf/gazebo_models.git models
 ```
 
 ### 1.4 환경 변수 설정 (`~/.zshrc`)
-TurtleBot3 Burger 모델을 기본으로 사용하도록 `zsh` 환경에 등록합니다.
+TurtleBot3 Burger 모델을 기본으로 사용하도록 쉘 환경에 등록합니다.
 
-자신의 환경이 bash인지 zsh인지 체크해야함!
+자신의 환경이 bash인지 zsh인지 확인하세요.
+
 ```zsh
 echo "export TURTLEBOT3_MODEL=burger" >> ~/.zshrc
 source ~/.zshrc
 ```
 
-### 1.5 taeyoung_explorer 패키지 설치
-```zsh
-cd ~/2D-SLAM-Team-Project
-colcon build --symlink-install
-```
-
-### 1.6 custom_burger 패키지 빌드 (⚠️ 필수)
+### 1.5 custom_burger 패키지 빌드 (⚠️ 필수)
 > **반드시 `custom_burger` 를 빌드해야 합니다.** 이 패키지에는 RealSense 깊이 카메라가 달린 커스텀 TurtleBot3 모델(`/camera/depth/image_raw`, `/camera/depth/camera_info` 등)이 들어 있습니다.
-> 빌드하지 않으면 `ros2 launch custom_burger ...` 가 `package 'custom_burger' not found` 오류로 실패하고, 기본 `turtlebot3_gazebo` 의 `turtlebot3_world.launch.py` 로 띄운 로봇에는 깊이 카메라가 없어 `training/` 의 영상 녹화와 자동 라벨링이 동작하지 않습니다.
+> 빌드하지 않으면 `ros2 launch custom_burger ...` 가 `package 'custom_burger' not found` 오류로 실패하고, 기본 `turtlebot3_gazebo` 의 launch로 띄운 로봇에는 깊이 카메라가 없어 `training/` 의 영상 녹화와 자동 라벨링이 동작하지 않습니다.
 
 ```zsh
-cd ~/2D-SLAM-Team-Project/robot_ws
+cd ~/workspace/2D-SLAM-Team-Project/robot_ws
 colcon build --symlink-install --packages-select custom_burger
 source install/setup.zsh   # 새 터미널을 열 때마다 필요 (bash 는 setup.bash)
 ```
@@ -88,7 +89,7 @@ Gazebo(world 맵) → 장애물 스폰 → Nav2(rviz 에서 2D Pose Estimate 수
 cd ~/workspace/2D-SLAM-Team-Project
 source robot_ws/install/setup.zsh          # (bash 면 setup.bash)
 export TURTLEBOT3_MODEL=burger             # ~/.zshrc 에 이미 있으면 생략
-ros2 launch robot_ws/src/custom_burger/launch/full_system.launch.py
+ros2 launch custom_burger full_system.launch.py
 # 창 없이: gui:=false rviz:=false  /  앱 없이 바로 청소: auto_plan:=true  /  서버·브릿지 제외: server:=false
 # 앱이 사진을 받을 주소를 직접 지정: public_host:=192.168.x.x (기본은 이 PC 의 LAN IP 자동 감지)
 ```
@@ -96,43 +97,46 @@ ros2 launch robot_ws/src/custom_burger/launch/full_system.launch.py
 - 청소는 기본적으로 **앱의 [청소 시작]** 으로 시작한다(cleaner 의 `auto_plan` 기본값이 false 라 대기 상태로 뜬다. 앱 없이 바로 청소하려면 `auto_plan:=true`).
 - 초기 위치는 자동이 아니다. rviz 가 뜨면 **2D Pose Estimate** 로 로봇 위치를 직접 찍는다(TF `map→base_footprint` 가 생겨야 다음 단계(cleaner, reporter, bridge)가 시작되므로 `rviz:=true` 로 실행하고 5분 안에 찍는다).
 - 사전 준비: `colcon build` 완료, `server/.venv`(서버 의존성), `training/.venv`(ultralytics, reporter 용), 시스템 파이썬에 `pip3 install --user "websockets>=12.0"`(ros2_bridge_node 용).
-- 아래 Terminal 1~5 는 각 단계를 따로 실행/디버깅할 때의 수동 방식이다.
+- 아래 Terminal 1~5 는 각 단계를 따로 실행/디버깅할 때의 수동 방식이다. 치트시트는 [명령어.md](명령어.md).
 
-성공적인 자율 탐색 및 2D SLAM 시뮬레이션을 위해 총 5개의 터미널 창을 순서대로 실행합니다.
-*(모든 명령어는 워크스페이스 최상단인 `2D-SLAM-Team-Project` 폴더 안에서 실행한다고 가정합니다.)*
+성공적인 2D SLAM / 자율 주행 시뮬레이션을 위해 여러 터미널을 순서대로 실행합니다.
+*(모든 명령어는 워크스페이스 최상단인 `2D-SLAM-Team-Project` 폴더 안에서 실행한다고 가정합니다. `custom_burger` 관련 launch는 터미널마다 `source robot_ws/install/setup.zsh` 가 필요합니다.)*
 
 ### [Terminal 1] Gazebo 시뮬레이션 실행 (환경 구성)
-원하는 맵을 선택하여 가상 환경과 로봇을 소환합니다. (기본값: House 맵)
-맵을 불러오고 반드시 로봇을 원하는 위치에 위치시키고 Terminal 2를 실행해야 합니다.
+원하는 맵을 선택하여 가상 환경과 로봇을 소환합니다. 맵을 불러온 뒤 로봇을 원하는 위치에 두고 Terminal 2를 실행하세요.
 
-> `ros2 launch custom_burger ...` 를 쓰려면 먼저 **[1.6 custom_burger 빌드](#16-custom_burger-패키지-빌드--필수)** 를 끝내고, 터미널마다 `source robot_ws/install/setup.zsh` 를 해야 합니다.
+> `ros2 launch custom_burger ...` 를 쓰려면 먼저 **[1.5 custom_burger 빌드](#15-custom_burger-패키지-빌드--필수)** 를 끝내고, 터미널마다 `source robot_ws/install/setup.zsh` 를 해야 합니다.
 
 ```zsh
 export TURTLEBOT3_MODEL=burger
 
-# 1. House Map (SLAM 테스트 권장)
+# 1. House Map (SLAM 테스트 권장, 커스텀 모델)
 ros2 launch custom_burger my_house.launch.py
-#ros2 launch turtlebot3_gazebo turtlebot3_house.launch.py
-ros2 launch turtlebot3_gazebo turtlebot3_house.launch.py \
-  x_pose:=-6.7 \
-  y_pose:=-3.16
 
-ros2 launch turtlebot3_gazebo turtlebot3_world.launch.py
+# 또는 공식 turtlebot3_gazebo House (스폰 좌표 지정 예)
+# ros2 launch turtlebot3_gazebo turtlebot3_house.launch.py \
+#   x_pose:=-6.7 \
+#   y_pose:=-3.16
 
-
-# 2. World Map (기본 장애물 맵)
+# 2. World Map (커스텀 깊이 카메라 모델, full_system 과 동일 계열)
 # ros2 launch custom_burger my_turtlebot3_world.launch.py
 
-# 3. Empty World (장애물 없는 빈 맵)
-# ros2 launch custom_burger empty_world.launch.py
+# 3. World Map (공식 turtlebot3_gazebo, 깊이 카메라 없음)
+# ros2 launch turtlebot3_gazebo turtlebot3_world.launch.py
 ```
 
 ### [Terminal 2] 커스텀 오브젝트 및 가벽 소환
-색이 다른 공 3개와 맵의 열린 입구를 막을 `door_blocker`를 한 번에 소환합니다. 
-공과 벽의 위치는 `assets/objects/spawn_rgb_balls.launch.py`에서 수정하거나 가제보 환경에서 마우스로 수동으로 옮길 수 있습니다.
+색이 다른 공 3개와 맵의 열린 입구를 막을 `door_blocker`를 한 번에 소환합니다.
+공과 벽의 위치는 `assets/objects/spawn_rgb_balls.launch.py`에서 수정하거나 Gazebo에서 마우스로 옮길 수 있습니다.
 
 ```zsh
 ros2 launch ./assets/objects/spawn_rgb_balls.launch.py
+```
+
+가정용 장애물(전선 등) 스폰은 다음을 사용합니다.
+
+```zsh
+ros2 launch ./assets/objects/spawn_household_obstacles.launch.py
 ```
 
 ### [Terminal 3] 2D SLAM (Cartographer) 및 RViz2 실행
@@ -140,36 +144,45 @@ ros2 launch ./assets/objects/spawn_rgb_balls.launch.py
 
 ```zsh
 export TURTLEBOT3_MODEL=burger
-#Cartographer
+# Cartographer
 ros2 launch turtlebot3_cartographer cartographer.launch.py use_sim_time:=true
-#RTAB-MAP
-ros2 launch custom_burger rtabmap_3d.launch.py use_sim_time:=true
+# (선택) RTAB-MAP
+# ros2 launch custom_burger rtabmap_3d.launch.py use_sim_time:=true
 ```
 > **Tip:** RViz2 창이 열리면 왼쪽 하단 `Add` 버튼을 눌러 `By topic` 탭에서 `/camera/image_raw`를 추가하면 로봇의 1인칭 카메라 뷰를 실시간으로 확인할 수 있습니다.
 
 ### [Terminal 4] Navigation2 실행 (자율주행 엔진)
-자율 탐색 시 장애물을 회피하며 주행하기 위해 Nav2 엔진을 켭니다. ROS 2 버전 호환성을 위해 수정된 커스텀 파라미터 파일(`custom_burger.yaml`)을 사용합니다.
+자율 탐색·청소 시 장애물을 회피하며 주행하기 위해 Nav2 엔진을 켭니다. ROS 2 버전 호환성을 위해 수정된 커스텀 파라미터 파일(`custom_burger.yaml` / `custom_burger_cam_rpp.yaml`)을 사용합니다.
 
 ```zsh
 export TURTLEBOT3_MODEL=burger
+
+# SLAM 직후 탐색용 (맵 파일 없이 bringup)
 ros2 launch nav2_bringup navigation_launch.py use_sim_time:=true params_file:=./custom_burger.yaml
 
-ros2 launch turtlebot3_navigation2 navigation2.launch.py \
-  use_sim_time:=true \
-  map:=./maps/map.yaml \
-  params_file:=./custom_burger.yaml
+# 저장된 맵으로 localization + Nav2 (예: world_map)
+# ros2 launch turtlebot3_navigation2 navigation2.launch.py \
+#   use_sim_time:=true \
+#   map:=./maps/world_map.yaml \
+#   params_file:=./custom_burger_cam_rpp.yaml
 ```
 
-### [Terminal 5] 자율 탐색 (taeyoung explorer) 또는 수동 조종
+### [Terminal 5] 탐색 / 청소 / 수동 조종
 
-taeyoung_explorer 실행
+**옵션 A: coverage_cleaner (청소 경로)**
 ```zsh
-source install/setup.zsh
-ros2 run taeyoung_explorer explorer_node
+python3 ./robot_ws/scripts/map_threshold_node.py
+python3 ./robot_ws/scripts/coverage_cleaner/coverage_cleaner.py --ros-args -p use_sim_time:=true
 ```
 
-**옵션 B: 수동 조종 (Teleop)**
-키보드 방향키(W, A, S, D, X)를 이용해 로봇을 직접 조종하고 싶을 때 사용합니다. (이 경우 Terminal 4와 Terminal 5의 옵션 A는 실행하지 않아도 됩니다.)
+**옵션 B: explore_lite (Frontier Exploration, m-explore-ros2 빌드 후)**
+```zsh
+python3 ./robot_ws/scripts/map_threshold_node.py
+ros2 launch explore_lite explore.launch.py
+```
+
+**옵션 C: 수동 조종 (Teleop)**
+키보드 방향키(W, A, S, D, X)를 이용해 로봇을 직접 조종할 때 사용합니다. (이 경우 Terminal 4와 옵션 A/B는 생략 가능)
 ```zsh
 ros2 run turtlebot3_teleop teleop_keyboard
 ```
@@ -212,7 +225,7 @@ spawn_household_obstacles.launch.py 의 (이름, x, y)  +  TF(map<-odom)  -> map
 
 ```zsh
 # 서버(uvicorn)와 coverage_cleaner 를 띄운 뒤. ROS 와 학습용 가상환경(training/.venv, ultralytics)이 모두 필요하다.
-source /opt/ros/humble/setup.bash
+source /opt/ros/humble/setup.zsh
 training/.venv/bin/python robot_ws/scripts/obstacle_reporter/obstacle_reporter.py --ros-args -p use_sim_time:=true -p server_host:=<서버IP>
 ```
 - 사진에는 장애물에 **bounding box(초록 테두리)** 가 그려지고 왼쪽 위에 class 이름이 적힙니다.
@@ -231,29 +244,31 @@ ros2 run nav2_map_server map_saver_cli -f ./map
 
 ## 📡 4. m-explore-ros2 (참고용 Frontier Exploration 패키지)
 
-자체 구현한 `taeyoung_explorer`와 비교/참고하기 위해 [`robo-friends/m-explore-ros2`](https://github.com/robo-friends/m-explore-ros2)를 `src/m-explore-ros2`에 clone하고, `explore_lite`(frontier 탐색), `explore_lite_msgs`, `multirobot_map_merge`(다중 로봇 맵 병합) 패키지를 빌드해두었습니다.
+Frontier 탐색 참고용으로 [`robo-friends/m-explore-ros2`](https://github.com/robo-friends/m-explore-ros2)를 `robot_ws/src/m-explore-ros2`에 clone하고, `explore_lite`(frontier 탐색), `explore_lite_msgs`, `multirobot_map_merge`(다중 로봇 맵 병합) 패키지를 빌드합니다.
 
-### 4.1 Clone (이미 되어 있음)
+> 이 디렉터리는 **Git에 포함하지 않습니다**(자체 `.git` + 벤더 의존성). clone 후 로컬에서만 사용하세요.
+
+### 4.1 Clone
 ```zsh
-cd ~/2D-SLAM-Team-Project/src
+cd ~/workspace/2D-SLAM-Team-Project/robot_ws/src
 git clone https://github.com/robo-friends/m-explore-ros2.git
 ```
 
 ### 4.2 Build
 ```zsh
-cd ~/2D-SLAM-Team-Project/robot_ws
+cd ~/workspace/2D-SLAM-Team-Project/robot_ws
 colcon build --symlink-install --packages-select explore_lite_msgs explore_lite multirobot_map_merge
 source install/setup.zsh
 ```
-### 4.3 파라미터 변경
-/home/taeyoung/workspace/2D-SLAM-Team-Project/robot_ws/src/m-explore-ros2/explore/config/params.yaml
-의 값을 변경해야함
 
+### 4.3 파라미터 변경
+`robot_ws/src/m-explore-ros2/explore/config/params.yaml` 값을 환경에 맞게 수정합니다. (예: `costmap_topic`을 `explore_map`으로)
+
+```yaml
 /**:
   ros__parameters:
     robot_base_frame: base_link
     return_to_init: true
-    #edited by tyk
     #costmap_topic: map
     costmap_topic: explore_map
     #costmap_updates_topic: map_updates
@@ -267,150 +282,21 @@ source install/setup.zsh
     transform_tolerance: 0.3
     #min_frontier_size: 0.75
     min_frontier_size: 0.05
+```
 
+### 4.4 실행 (Terminal 5 옵션 B)
+Gazebo(Terminal 1~2) + Cartographer(Terminal 3) + Nav2(Terminal 4)를 켠 상태에서 frontier 탐색을 하려면:
 
-### 4.4 실행 (Terminal 5 대신 사용 가능)
-Gazebo(Terminal 1~2) + Cartographer(Terminal 3) + Nav2(Terminal 4)를 켠 상태에서, `taeyoung_explorer` 대신 `explore_lite`로 자율 탐색을 해보고 싶다면:
 ```zsh
 python3 ./robot_ws/scripts/map_threshold_node.py
-
 ros2 launch explore_lite explore.launch.py
 ```
+
 RViz2에서 `Add → By topic → /explore/frontiers`를 추가하면 탐색 중인 frontier(마커)를 확인할 수 있습니다.
 
+---
 
-
-### my instructions
-export TURTLEBOT3_MODEL=burger
-
-ros2 launch turtlebot3_gazebo turtlebot3_house.launch.py \
-  x_pose:=-6.7 \
-  y_pose:=-3.16
-
-ros2 launch turtlebot3_gazebo turtlebot3_world.launch.py
-
-cd ~/workspace/2D-SLAM-Team-Project/robot_ws && source install/setup.zsh
-ros2 launch custom_burger my_turtlebot3_world.launch.py
-
-ros2 launch ./assets/objects/spawn_rgb_balls.launch.py
-
-ros2 launch ./assets/objects/spawn_household_obstacles.launch.py
-
-ros2 launch turtlebot3_cartographer cartographer.launch.py use_sim_time:=true
-
-ros2 launch nav2_bringup navigation_launch.py use_sim_time:=true params_file:=./custom_burger_cam_rpp.yaml
-
-ros2 launch turtlebot3_navigation2 navigation2.launch.py \
-  use_sim_time:=true \
-  map:=./maps/world_map.yaml \
-  params_file:=./custom_burger_cam_rpp.yaml
-```
-
-ros2 run turtlebot3_teleop teleop_keyboard
-
-python3 ./robot_ws/scripts/map_threshold_node.py
-
-# 기능 on/off · 임계값 · 토픽 이름의 기본값은 robot_ws/scripts/coverage_cleaner/parameters/
-# (feature_flags.py, thresholds.py, node_settings.py) 에서 수정하거나 --ros-args -p 로 덮어쓴다.
-python3 ./robot_ws/scripts/coverage_cleaner/coverage_cleaner.py
-
-cd ~/2D-SLAM-Team-Project/robot_ws
-source install/setup.zsh
-ros2 launch explore_lite explore.launch.py
-
-ros2 run nav2_map_server map_saver_cli -f ./map
-
-ros2 bag record -o nav2_debug \
-  /cmd_vel \
-  /cmd_vel_nav \
-  /evaluation \
-  /odom
-
-
-ros2 bag info nav2_debug
-
-python3 analyze_nav2_bag.py nav2_debug
-
-
-python3 ./robot_ws/scripts/coverage_cleaner/coverage_cleaner.py --ros-args \
-  -p use_sim_time:=true \
-  -p send_to_nav2:=false \
-  -p tf_timeout_sec:=1.5 \
-  -p tracker_max_gap_sec:=1.5
-
-
-python3 ./robot_ws/scripts/coverage_cleaner/coverage_cleaner.py --ros-args \
-  -p use_sim_time:=true \
-  -p tf_timeout_sec:=1.5 \
-  -p tracker_max_gap_sec:=1.5
-
-python3 ./robot_ws/scripts/coverage_cleaner/coverage_cleaner.py --ros-args \
-  -p use_sim_time:=true \
-  -p tf_timeout_sec:=1.5 \
-  -p tracker_max_gap_sec:=1.5 \
-  -p configure_goal_checker:=false \
-  -p check_endpoint:=false \
-  -p check_safe_position:=false \
-  -p reclean_unvisited:=false
-
-training/.venv/bin/python robot_ws/scripts/obstacle_reporter/obstacle_reporter.py --ros-args -p use_sim_time:=true
-
-### For real robot
-
-ros2 launch turtlebot3_cartographer cartographer.launch.py use_sim_time:=false
-
-ros2 launch nav2_bringup navigation_launch.py use_sim_time:=false params_file:=./custom_burger.yaml
-
-python3 ./robot_ws/scripts/map_threshold_node.py
-
-ros2 launch explore_lite explore.launch.py
-
-ros2 run nav2_map_server map_saver_cli -f ./maps/my_map
-
-
-
-robot_ws
-
-cd ~/workspace/2D-SLAM-Team-Project/robot_ws && source install/setup.zsh
-ros2 launch custom_burger my_turtlebot3_world.launch.py
-
-ros2 launch ./assets/objects/spawn_household_obstacles.launch.py
-
-ros2 launch turtlebot3_navigation2 navigation2.launch.py \
-  use_sim_time:=true \
-  map:=./maps/world_map.yaml \
-  params_file:=./custom_burger_cam_rpp.yaml
-
-python3 ./robot_ws/scripts/map_threshold_node.py
-
-python3 ./robot_ws/scripts/coverage_cleaner/coverage_cleaner.py --ros-args \
-  -p use_sim_time:=true \
-  -p tf_timeout_sec:=1.5 \
-  -p tracker_max_gap_sec:=1.5 \
-  -p configure_goal_checker:=false \
-  -p check_endpoint:=false \
-  -p check_safe_position:=false \
-  -p reclean_unvisited:=false
-
-서버가 먼저 켜져 있어야 함
-cd ~/workspace/2D-SLAM-Team-Project
-source robot_ws/install/setup.zsh
-training/.venv/bin/python robot_ws/scripts/obstacle_reporter/obstacle_reporter.py --ros-args -p use_sim_time:=true
-
-
-server
-
-cd ./server
-source .venv/bin/activate
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-
-cd ./server
-source /opt/ros/humble/setup.zsh
-python3 ./scripts/ros2_bridge_node.py --ros-args \
-  -p server_host:=127.0.0.1 -p server_port:=8000 -p use_sim_time:=true
-
-
-app
-
-cd app
-flutter run --android-skip-build-dependency-validation
+## 관련 문서
+- [SETUP.md](SETUP.md) — 환경 구축 (robot_ws / server / app / obstacle_reporter)
+- [명령어.md](명령어.md) — 자주 쓰는 실행 명령어 치트시트
+- [AGENTS.md](AGENTS.md) — 시스템 에이전트·FSM·데이터 스키마
